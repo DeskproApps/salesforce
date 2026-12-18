@@ -51,7 +51,7 @@ export const LeadScreen = ({ lead }: LeadScreenProps) => {
     }
   );
 
-  if (!objectsData.isSuccess) {
+  if (objects.length && !objectsData.isSuccess) {
     return null;
   }
 
@@ -83,7 +83,7 @@ export const LeadScreen = ({ lead }: LeadScreenProps) => {
           </div>
           {objects.map((object, idx) => {
             if (!object) return;
-            const data = objectsData.data.find(
+            const data = (objectsData.data ?? []).find(
               (e) =>
                 (
                   e as unknown as {
