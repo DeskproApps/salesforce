@@ -1,5 +1,4 @@
 import { IDeskproClient, proxyFetch } from "@deskpro/app-sdk";
-import { trimStart } from "lodash";
 import { ObjectProperty } from "../screens/admin/types";
 import { IActivity } from "../types";
 import {
@@ -12,6 +11,9 @@ import {
   RequestMethod,
 } from "./types";
 import { escapeSOQLTerm, escapeSOSLTerm } from "./utils";
+
+const SIGN_IN_AGAIN_MESSAGE =
+  "Salesforce rejected the saved sign-in. Ask an admin to sign in to Salesforce again in the app settings.";
 
 /**
  * Get a list of sObjects by FK
@@ -342,10 +344,9 @@ export const installedRequest = async (
     options.body = JSON.stringify(data);
   }
 
-  let response = await fetch(
-    `__salesforce_instance_url__${trimStart(url, "")}`,
-    options
-  );
+  const requestUrl = `__salesforce_instance_url__${url}`;
+
+  let response = await fetch(requestUrl, options);
 
   if ([400, 401].includes(response.status)) {
     const refreshRequestOptions: RequestInit = {
@@ -360,7 +361,11 @@ export const installedRequest = async (
       `__salesforce_instance_url__/services/oauth2/token`,
       refreshRequestOptions
     );
-    const refreshData = await refreshRes.json();
+    const refreshData = isResponseError(refreshRes) ? null : await refreshRes.json();
+
+    if (!refreshData?.access_token) {
+      throw new Error(SIGN_IN_AGAIN_MESSAGE);
+    }
 
     await client.setState<string>(
       "oauth/global/accesstoken",
@@ -370,15 +375,7 @@ export const installedRequest = async (
       }
     );
 
-    options.headers = {
-      ...options.headers,
-      Authorization: `Bearer [[oauth/global/accesstoken]]`,
-    };
-
-    response = await fetch(
-      `__salesforce_instance_url__/${trimStart(url, "")}`,
-      options
-    );
+    response = await fetch(requestUrl, options);
   }
 
   if (isResponseError(response)) {

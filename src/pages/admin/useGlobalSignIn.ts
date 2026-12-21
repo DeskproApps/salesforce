@@ -96,18 +96,29 @@ export const useGlobalSignIn = () => {
         };
 
         (async () => {
-            const fetch = await adminGenericProxyFetch(client);
-            const response = await fetch(url.toString(), requestOptions);
-            const data = await response.json();
+            try {
+                const fetch = await adminGenericProxyFetch(client);
+                const response = await fetch(url.toString(), requestOptions);
+                const data = await response.json();
 
-            const tokens: AuthTokens = {
-                accessToken: data.access_token,
-                refreshToken: data.refresh_token,
-            };
+                if (!data?.access_token || !data?.refresh_token) {
+                    const reason = data?.error_description ?? data?.error ?? "no access or refresh token was returned";
+                    client.setAdminSettingInvalid(`Salesforce sign-in failed: ${reason}. Please sign in again.`);
+                    return;
+                }
 
-            client.setAdminSetting(JSON.stringify(tokens));
+                const tokens: AuthTokens = {
+                    accessToken: data.access_token,
+                    refreshToken: data.refresh_token,
+                };
 
-            setIsLoading(false);
+                client.setAdminSetting(JSON.stringify(tokens));
+            } catch {
+                client.setAdminSettingInvalid("Salesforce sign-in failed. Please sign in again.");
+            } finally {
+                setIsLoading(false);
+                setAccessCode(null);
+            }
         })();
     }, [
         accessCode,
