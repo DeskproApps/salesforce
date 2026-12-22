@@ -2,11 +2,14 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { useGlobalSignIn } from "../../../src/pages/admin/useGlobalSignIn";
 
-const settings = {
+const baseSettings = {
   client_key: "test-client-key",
   client_secret: "test-client-secret",
   salesforce_instance_url: "https://example.my.salesforce.com",
 };
+
+let settings: Record<string, string> = baseSettings;
+const getMePreInstalled = jest.fn();
 
 const exchangeFetch = jest.fn();
 const setAdminSetting = jest.fn();
@@ -38,6 +41,10 @@ jest.mock("@deskpro/app-sdk", () => ({
   adminGenericProxyFetch: async () => exchangeFetch,
 }));
 
+jest.mock("../../../src/api/preInstallationApi", () => ({
+  getMePreInstalled: (...args: unknown[]) => getMePreInstalled(...args),
+}));
+
 const signInWith = async (exchangeResponse: unknown) => {
   exchangeFetch.mockResolvedValueOnce({ json: async () => exchangeResponse });
 
@@ -49,6 +56,8 @@ const signInWith = async (exchangeResponse: unknown) => {
 
   await waitFor(() => expect(exchangeFetch).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+  return result;
 };
 
 describe("useGlobalSignIn", () => {
@@ -56,6 +65,8 @@ describe("useGlobalSignIn", () => {
     exchangeFetch.mockReset();
     setAdminSetting.mockReset();
     setAdminSettingInvalid.mockReset();
+    getMePreInstalled.mockReset();
+    settings = baseSettings;
   });
 
   test("saves both tokens when Salesforce returns them", async () => {
@@ -66,10 +77,11 @@ describe("useGlobalSignIn", () => {
   });
 
   test("does not save the sign-in when Salesforce rejects the code exchange", async () => {
-    await signInWith({ error: "invalid_grant", error_description: "authentication failure" });
+    const result = await signInWith({ error: "invalid_grant", error_description: "authentication failure" });
 
     expect(setAdminSetting).not.toHaveBeenCalled();
     expect(setAdminSettingInvalid).toHaveBeenCalledWith(expect.stringContaining("authentication failure"));
+    expect(result.current.signInError).toContain("authentication failure");
   });
 
   test("does not save the sign-in when Salesforce returns no refresh token", async () => {
@@ -77,5 +89,19 @@ describe("useGlobalSignIn", () => {
 
     expect(setAdminSetting).not.toHaveBeenCalled();
     expect(setAdminSettingInvalid).toHaveBeenCalled();
+  });
+
+  test("shows the sign-in button with an error when the saved sign-in no longer works", async () => {
+    settings = {
+      ...baseSettings,
+      global_access_token: JSON.stringify({ accessToken: "old", refreshToken: "old" }),
+    };
+    getMePreInstalled.mockRejectedValue(new Error("Salesforce sign-in could not be refreshed"));
+
+    const { result } = renderHook(() => useGlobalSignIn());
+
+    await waitFor(() => expect(result.current.signInError).not.toBeNull());
+    expect(result.current.isBlocking).toBe(false);
+    expect(setAdminSettingInvalid).toHaveBeenCalledWith(expect.stringContaining("sign in again"));
   });
 });

@@ -115,11 +115,23 @@ const preInstalledRequest = async (
       ).toString(),
       refreshRequestOptions
     );
-    const refreshData = await refreshRes.json();
+    const refreshBody = await refreshRes.text();
+    let refreshData: { access_token?: string; refresh_token?: string } | null = null;
+    try {
+      refreshData = JSON.parse(refreshBody);
+    } catch {
+      refreshData = null;
+    }
+
+    if (isResponseError(refreshRes) || !refreshData?.access_token) {
+      throw new Error(
+        `Salesforce sign-in could not be refreshed: [${refreshRes.status}] ${refreshBody}`
+      );
+    }
 
     const refreshedTokens: AuthTokens = {
-      ...tokens,
       accessToken: refreshData.access_token,
+      refreshToken: refreshData.refresh_token ?? tokens.refreshToken,
     };
 
     const refreshedTokensEncoded = JSON.stringify(refreshedTokens);
