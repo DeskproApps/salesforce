@@ -9,7 +9,7 @@ import { Settings } from "../../types";
 import { v4 as uuidv4 } from "uuid";
 import { every, isEmpty } from "lodash";
 import { AuthTokens } from "../../api/types";
-import { getMePreInstalled } from "../../api/preInstallationApi";
+import { getMePreInstalled, SignInRejectedError } from "../../api/preInstallationApi";
 
 export const useGlobalSignIn = () => {
     const { client } = useDeskproAppClient();
@@ -142,8 +142,12 @@ export const useGlobalSignIn = () => {
             if (!isEmpty(settings?.global_access_token) && settings?.salesforce_instance_url) {
                 try {
                     setUser(await getMePreInstalled(client, settings));
-                } catch {
-                    reportSignInFailure("The saved Salesforce sign-in no longer works. Please sign in again.");
+                } catch (error) {
+                    if (error instanceof SignInRejectedError) {
+                        reportSignInFailure("The saved Salesforce sign-in no longer works. Please sign in again.");
+                    } else {
+                        setSignInError("Salesforce could not be reached or returned an error, so the saved sign-in could not be checked. Please try again later.");
+                    }
                 } finally {
                     setCheckedToken(settings.global_access_token ?? null);
                 }

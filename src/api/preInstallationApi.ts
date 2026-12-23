@@ -4,6 +4,8 @@ import { AuthTokens, ObjectMeta, RequestMethod } from "./types";
 import { every, trimEnd } from "lodash";
 import { isResponseError } from "./api";
 
+export class SignInRejectedError extends Error {}
+
 /**
  * Get current user details (whilst app is not installed)
  */
@@ -116,7 +118,7 @@ const preInstalledRequest = async (
       refreshRequestOptions
     );
     const refreshBody = await refreshRes.text();
-    let refreshData: { access_token?: string; refresh_token?: string } | null = null;
+    let refreshData: { access_token?: string; refresh_token?: string; error?: string } | null = null;
     try {
       refreshData = JSON.parse(refreshBody);
     } catch {
@@ -124,9 +126,11 @@ const preInstalledRequest = async (
     }
 
     if (isResponseError(refreshRes) || !refreshData?.access_token) {
-      throw new Error(
-        `Salesforce sign-in could not be refreshed: [${refreshRes.status}] ${refreshBody}`
-      );
+      const message = `Salesforce sign-in could not be refreshed: [${refreshRes.status}] ${refreshBody}`;
+
+      throw refreshData?.error === "invalid_grant"
+        ? new SignInRejectedError(message)
+        : new Error(message);
     }
 
     const refreshedTokens: AuthTokens = {

@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
+import { SignInRejectedError } from "../../../src/api/preInstallationApi";
 import { useGlobalSignIn } from "../../../src/pages/admin/useGlobalSignIn";
 
 const baseSettings = {
@@ -43,6 +44,7 @@ jest.mock("@deskpro/app-sdk", () => ({
 }));
 
 jest.mock("../../../src/api/preInstallationApi", () => ({
+  ...jest.requireActual("../../../src/api/preInstallationApi"),
   getMePreInstalled: (...args: unknown[]) => getMePreInstalled(...args),
 }));
 
@@ -97,7 +99,7 @@ describe("useGlobalSignIn", () => {
       ...baseSettings,
       global_access_token: JSON.stringify({ accessToken: "old", refreshToken: "old" }),
     };
-    getMePreInstalled.mockRejectedValue(new Error("Salesforce sign-in could not be refreshed"));
+    getMePreInstalled.mockRejectedValue(new SignInRejectedError("Salesforce sign-in could not be refreshed"));
 
     const { result } = renderHook(() => useGlobalSignIn());
 
@@ -106,12 +108,27 @@ describe("useGlobalSignIn", () => {
     expect(setAdminSettingInvalid).toHaveBeenCalledWith(expect.stringContaining("sign in again"));
   });
 
+  test("does not call the saved sign-in dead when Salesforce could not be reached", async () => {
+    settings = {
+      ...baseSettings,
+      global_access_token: JSON.stringify({ accessToken: "old", refreshToken: "old" }),
+    };
+    getMePreInstalled.mockRejectedValue(new Error("Request failed: [503] SERVER_UNAVAILABLE"));
+
+    const { result } = renderHook(() => useGlobalSignIn());
+
+    await waitFor(() => expect(result.current.signInError).toContain("could not be reached"));
+    expect(result.current.signInError).not.toContain("no longer works");
+    expect(result.current.isBlocking).toBe(false);
+    expect(setAdminSettingInvalid).not.toHaveBeenCalled();
+  });
+
   test("keeps the page usable while retrying after the saved sign-in failed", async () => {
     settings = {
       ...baseSettings,
       global_access_token: JSON.stringify({ accessToken: "old", refreshToken: "old" }),
     };
-    getMePreInstalled.mockRejectedValue(new Error("Salesforce sign-in could not be refreshed"));
+    getMePreInstalled.mockRejectedValue(new SignInRejectedError("Salesforce sign-in could not be refreshed"));
     poll.mockReturnValueOnce(new Promise(() => undefined));
 
     const { result } = renderHook(() => useGlobalSignIn());
