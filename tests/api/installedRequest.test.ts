@@ -12,8 +12,6 @@ const jsonResponse = (status: number, body: unknown) => ({
 });
 
 const unauthorised = () => jsonResponse(401, [{ message: "Session expired or invalid" }]);
-const invalidGrant = () =>
-  jsonResponse(400, { error: "invalid_grant", error_description: "expired access/refresh token" });
 
 const makeClient = () => {
   const setState = jest.fn().mockResolvedValue({ isSuccess: true, errors: [] });
@@ -30,10 +28,13 @@ describe("installedRequest", () => {
     global.fetch = fetchMock;
   });
 
-  test("throws a sign-in error and stores no token when Salesforce rejects the refresh token", async () => {
+  test.each([
+    ["rejects the refresh token", { error: "invalid_grant", error_description: "expired access/refresh token" }],
+    ["does not recognise the refresh token", { error: "unknown_error", error_description: "retry your request" }],
+  ])("throws a sign-in error and stores no token when Salesforce %s", async (_name, body) => {
     const { client, setState } = makeClient();
 
-    fetchMock.mockResolvedValueOnce(unauthorised()).mockResolvedValueOnce(invalidGrant());
+    fetchMock.mockResolvedValueOnce(unauthorised()).mockResolvedValueOnce(jsonResponse(400, body));
 
     await expect(installedRequest(client, "/services/data/v55.0/sobjects/Contact", "GET")).rejects.toThrow(
       /sign in to Salesforce again/i

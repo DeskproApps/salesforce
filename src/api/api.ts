@@ -332,7 +332,7 @@ const refreshAccessToken = async (
     data = null;
   }
 
-  if (data?.error === "invalid_grant") {
+  if (isSignInRejected(response, data?.error)) {
     throw new Error(SIGN_IN_AGAIN_MESSAGE);
   }
 
@@ -403,3 +403,7 @@ export const installedRequest = async (
 
 export const isResponseError = (response: Response) =>
   response.status < 200 || response.status >= 400;
+
+// Salesforce answers 400 unknown_error, not invalid_grant, when the refresh token is missing or not recognised
+export const isSignInRejected = (response: Response, error?: string) =>
+  error === "invalid_grant" || (response.status === 400 && error === "unknown_error");

@@ -53,11 +53,11 @@ describe("getMePreInstalled", () => {
     expect(setAdminSetting).toHaveBeenCalledWith(saved);
   });
 
-  test("reports a rejected sign-in and saves nothing when Salesforce rejects the refresh token", async () => {
+  test.each(["invalid_grant", "unknown_error"])("reports a rejected sign-in and saves nothing on %s", async (error) => {
     const { client, setSetting, setAdminSetting } = makeClient();
     fetchMock
       .mockResolvedValueOnce(unauthorised())
-      .mockResolvedValueOnce(response(400, { error: "invalid_grant" }));
+      .mockResolvedValueOnce(response(400, { error }));
 
     await expect(getMePreInstalled(client, settings)).rejects.toBeInstanceOf(SignInRejectedError);
     expect(setSetting).not.toHaveBeenCalled();
@@ -67,6 +67,7 @@ describe("getMePreInstalled", () => {
   test.each([
     ["the request", [response(503, { errorCode: "SERVER_UNAVAILABLE" })]],
     ["the token refresh", [unauthorised(), response(503, { error: "temporarily_unavailable" })]],
+    ["the token refresh, with an unknown error,", [unauthorised(), response(503, { error: "unknown_error" })]],
   ])("does not report a rejected sign-in when %s hits an outage", async (_name, responses) => {
     const { client, setSetting, setAdminSetting } = makeClient();
     responses.forEach((item) => fetchMock.mockResolvedValueOnce(item));

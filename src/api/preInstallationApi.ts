@@ -2,7 +2,7 @@ import { adminGenericProxyFetch, IDeskproClient } from "@deskpro/app-sdk";
 import { Settings } from "../types";
 import { AuthTokens, ObjectMeta, RequestMethod } from "./types";
 import { every, trimEnd } from "lodash";
-import { isResponseError } from "./api";
+import { isResponseError, isSignInRejected } from "./api";
 
 export class SignInRejectedError extends Error {}
 
@@ -128,7 +128,7 @@ const preInstalledRequest = async (
     if (isResponseError(refreshRes) || !refreshData?.access_token) {
       const message = `Salesforce sign-in could not be refreshed: [${refreshRes.status}] ${refreshBody}`;
 
-      throw refreshData?.error === "invalid_grant"
+      throw isSignInRejected(refreshRes, refreshData?.error)
         ? new SignInRejectedError(message)
         : new Error(message);
     }
