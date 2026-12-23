@@ -13,6 +13,7 @@ export const GlobalSignIn = () => {
     const {
         callbackUrl,
         user,
+        signInError,
         oAuthUrl,
         isLoading,
         isDisabled,
@@ -77,6 +78,11 @@ export const GlobalSignIn = () => {
                         />
                         {isLoading && (
                             <Button onClick={() => cancelLoading()} text="Cancel" intent="secondary" style={{ marginLeft: "6px" }} />
+                        )}
+                        {signInError && (
+                            <div role="alert" style={{ color: theme.colors.red100, fontSize: "12px", marginTop: "8px" }}>
+                                {signInError}
+                            </div>
                         )}
                     </>
                 )}

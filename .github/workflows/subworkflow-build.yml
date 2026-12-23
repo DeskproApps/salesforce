@@ -45,11 +45,12 @@ jobs:
         id: extract_labels
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_LABELS: ${{ toJson(github.event.pull_request.labels) }}
         run: |
           if [ -n "${{ github.event.pull_request.number }}" ]; then
             # Regular PR case
             echo "PR number found: ${{ github.event.pull_request.number }}"
-            labels=$(jq -r '[.[] | .name] | join(",")' <<< '${{ toJson(github.event.pull_request.labels) }}')
+            labels=$(jq -r '[.[] | .name] | join(",")' <<< "$PR_LABELS")
           else
             # Merge queue case - find PR by head ref
             echo "No PR number found, checking for merge group"

@@ -2,7 +2,9 @@ import { adminGenericProxyFetch, IDeskproClient } from "@deskpro/app-sdk";
 import { Settings } from "../types";
 import { AuthTokens, ObjectMeta, RequestMethod } from "./types";
 import { every, trimEnd } from "lodash";
-import { isResponseError } from "./api";
+import { isResponseError, isSignInRejected } from "./api";
+
+export class SignInRejectedError extends Error {}
 
 /**
  * Get current user details (whilst app is not installed)
@@ -115,11 +117,25 @@ const preInstalledRequest = async (
       ).toString(),
       refreshRequestOptions
     );
-    const refreshData = await refreshRes.json();
+    const refreshBody = await refreshRes.text();
+    let refreshData: { access_token?: string; refresh_token?: string; error?: string } | null = null;
+    try {
+      refreshData = JSON.parse(refreshBody);
+    } catch {
+      refreshData = null;
+    }
+
+    if (isResponseError(refreshRes) || !refreshData?.access_token) {
+      const message = `Salesforce sign-in could not be refreshed: [${refreshRes.status}] ${refreshBody}`;
+
+      throw isSignInRejected(refreshRes, refreshData?.error)
+        ? new SignInRejectedError(message)
+        : new Error(message);
+    }
 
     const refreshedTokens: AuthTokens = {
-      ...tokens,
       accessToken: refreshData.access_token,
+      refreshToken: refreshData.refresh_token ?? tokens.refreshToken,
     };
 
     const refreshedTokensEncoded = JSON.stringify(refreshedTokens);

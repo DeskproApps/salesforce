@@ -1,5 +1,4 @@
 import { IDeskproClient, proxyFetch } from "@deskpro/app-sdk";
-import { trimStart } from "lodash";
 import { ObjectProperty } from "../screens/admin/types";
 import { IActivity } from "../types";
 import {
@@ -12,6 +11,9 @@ import {
   RequestMethod,
 } from "./types";
 import { escapeSOQLTerm, escapeSOSLTerm } from "./utils";
+
+const SIGN_IN_AGAIN_MESSAGE =
+  "Salesforce rejected the saved sign-in. Ask an admin to sign in to Salesforce again in the app settings, and to check that Refresh Token Rotation is turned off in Salesforce.";
 
 /**
  * Get a list of sObjects by FK
@@ -310,6 +312,37 @@ export const getApiVersions = (client: IDeskproClient) =>
 export const getMe = (client: IDeskproClient) =>
   installedRequest(client, "/services/data/v55.0/chatter/users/me", "GET");
 
+const refreshAccessToken = async (
+  client: IDeskproClient,
+  fetch: Awaited<ReturnType<typeof proxyFetch>>
+): Promise<void> => {
+  const response = await fetch(`__salesforce_instance_url__/services/oauth2/token`, {
+    method: "POST",
+    body: `grant_type=refresh_token&client_id=__client_key__&client_secret=__client_secret__&refresh_token=__global_access_token.json("[refreshToken]")__`,
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+  });
+
+  const body = await response.text();
+  let data: { access_token?: string; error?: string } | null = null;
+  try {
+    data = JSON.parse(body);
+  } catch {
+    data = null;
+  }
+
+  if (isSignInRejected(response, data?.error)) {
+    throw new Error(SIGN_IN_AGAIN_MESSAGE);
+  }
+
+  if (isResponseError(response) || !data?.access_token) {
+    throw new Error(JSON.stringify({ status: response.status, message: body }));
+  }
+
+  await client.setState<string>("oauth/global/accesstoken", data.access_token, { backend: true });
+};
+
 /**
  * Perform an authorized request after the app is installed
  */
@@ -342,43 +375,14 @@ export const installedRequest = async (
     options.body = JSON.stringify(data);
   }
 
-  let response = await fetch(
-    `__salesforce_instance_url__${trimStart(url, "")}`,
-    options
-  );
+  const requestUrl = `__salesforce_instance_url__${url}`;
+
+  let response = await fetch(requestUrl, options);
 
   if ([400, 401].includes(response.status)) {
-    const refreshRequestOptions: RequestInit = {
-      method: "POST",
-      body: `grant_type=refresh_token&client_id=__client_key__&client_secret=__client_secret__&refresh_token=__global_access_token.json("[refreshToken]")__`,
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-    };
+    await refreshAccessToken(client, fetch);
 
-    const refreshRes = await fetch(
-      `__salesforce_instance_url__/services/oauth2/token`,
-      refreshRequestOptions
-    );
-    const refreshData = await refreshRes.json();
-
-    await client.setState<string>(
-      "oauth/global/accesstoken",
-      refreshData.access_token,
-      {
-        backend: true,
-      }
-    );
-
-    options.headers = {
-      ...options.headers,
-      Authorization: `Bearer [[oauth/global/accesstoken]]`,
-    };
-
-    response = await fetch(
-      `__salesforce_instance_url__/${trimStart(url, "")}`,
-      options
-    );
+    response = await fetch(requestUrl, options);
   }
 
   if (isResponseError(response)) {
@@ -399,3 +403,7 @@ export const installedRequest = async (
 
 export const isResponseError = (response: Response) =>
   response.status < 200 || response.status >= 400;
+
+// Salesforce answers 400 unknown_error, not invalid_grant, when the refresh token is missing or not recognised
+export const isSignInRejected = (response: Response, error?: string) =>
+  error === "invalid_grant" || (response.status === 400 && error === "unknown_error");

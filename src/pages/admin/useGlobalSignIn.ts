@@ -9,7 +9,7 @@ import { Settings } from "../../types";
 import { v4 as uuidv4 } from "uuid";
 import { every, isEmpty } from "lodash";
 import { AuthTokens } from "../../api/types";
-import { getMePreInstalled } from "../../api/preInstallationApi";
+import { getMePreInstalled, SignInRejectedError } from "../../api/preInstallationApi";
 
 export const useGlobalSignIn = () => {
     const { client } = useDeskproAppClient();
@@ -20,8 +20,15 @@ export const useGlobalSignIn = () => {
     const [ isBlocking, setIsBlocking ] = useState<boolean>(true);
     const [ accessCode, setAccessCode ] = useState<string|null>(null);
     const [ user, setUser ] = useState<{ name: string; email: string; }|null>(null);
+    const [ signInError, setSignInError ] = useState<string|null>(null);
+    const [ checkedToken, setCheckedToken ] = useState<string|null>(null);
 
     const key = useMemo(() => uuidv4(), []);
+
+    const reportSignInFailure = (message: string) => {
+        setSignInError(message);
+        client?.setAdminSettingInvalid(message);
+    };
 
     useDeskproAppEvents({
         onAdminSettingsChange: setSettings,
@@ -95,19 +102,31 @@ export const useGlobalSignIn = () => {
             },
         };
 
+        setAccessCode(null);
+
         (async () => {
-            const fetch = await adminGenericProxyFetch(client);
-            const response = await fetch(url.toString(), requestOptions);
-            const data = await response.json();
+            try {
+                const fetch = await adminGenericProxyFetch(client);
+                const response = await fetch(url.toString(), requestOptions);
+                const data = await response.json();
 
-            const tokens: AuthTokens = {
-                accessToken: data.access_token,
-                refreshToken: data.refresh_token,
-            };
+                if (!data?.access_token || !data?.refresh_token) {
+                    const reason = data?.error_description ?? data?.error ?? "no access or refresh token was returned";
+                    reportSignInFailure(`Salesforce sign-in failed: ${reason}. Please sign in again.`);
+                    return;
+                }
 
-            client.setAdminSetting(JSON.stringify(tokens));
+                const tokens: AuthTokens = {
+                    accessToken: data.access_token,
+                    refreshToken: data.refresh_token,
+                };
 
-            setIsLoading(false);
+                client.setAdminSetting(JSON.stringify(tokens));
+            } catch {
+                reportSignInFailure("Salesforce sign-in failed. Please sign in again.");
+            } finally {
+                setIsLoading(false);
+            }
         })();
     }, [
         accessCode,
@@ -121,7 +140,17 @@ export const useGlobalSignIn = () => {
     useInitialisedDeskproAppClient((client) => {
         (async () => {
             if (!isEmpty(settings?.global_access_token) && settings?.salesforce_instance_url) {
-                setUser(await getMePreInstalled(client, settings));
+                try {
+                    setUser(await getMePreInstalled(client, settings));
+                } catch (error) {
+                    if (error instanceof SignInRejectedError) {
+                        reportSignInFailure("The saved Salesforce sign-in no longer works. Please sign in again.");
+                    } else {
+                        setSignInError("Salesforce could not be reached or returned an error, so the saved sign-in could not be checked. Please try again later.");
+                    }
+                } finally {
+                    setCheckedToken(settings.global_access_token ?? null);
+                }
             }
         })();
     }, [settings?.global_access_token, settings?.salesforce_instance_url]);
@@ -130,7 +159,7 @@ export const useGlobalSignIn = () => {
     useEffect(() => {
         if (!(callbackUrl && client && poll)) {
             setIsBlocking(true);
-        } else if (settings?.global_access_token && !user) {
+        } else if (settings?.global_access_token && !user && settings.global_access_token !== checkedToken) {
             setIsBlocking(true);
         } else {
             setIsBlocking(false);
@@ -140,6 +169,7 @@ export const useGlobalSignIn = () => {
         client,
         poll,
         user,
+        checkedToken,
         settings?.global_access_token
     ]);
 
@@ -151,6 +181,7 @@ export const useGlobalSignIn = () => {
 
     const signIn = () => {
         poll && (async () => {
+            setSignInError(null);
             setIsLoading(true);
             setAccessCode((await poll()).token)
         })();
@@ -178,6 +209,7 @@ export const useGlobalSignIn = () => {
     return {
         callbackUrl,
         user,
+        signInError,
         oAuthUrl,
         isLoading,
         isBlocking,
