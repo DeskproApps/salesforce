@@ -39,6 +39,9 @@ Be sure to also disable "Require Proof Key for Code Exchange (PKCE) Extension fo
 
 [![](/docs/assets/setup/salesforce-setup-pkce-off.png)](/docs/assets/setup/salesforce-setup-pkce-off.png)
 
+If Salesforce shows an "Enable Refresh Token Rotation" option, leave it unchecked. All Deskpro agents share one Salesforce
+sign-in, and with rotation on, Salesforce revokes that sign-in if two of them refresh it at the same time.
+
 Then click "Save"
 
 Next, you should see a warning informing you that these updates could take up to 10 minutes. Click "Continue" and wait

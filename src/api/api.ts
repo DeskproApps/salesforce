@@ -13,7 +13,7 @@ import {
 import { escapeSOQLTerm, escapeSOSLTerm } from "./utils";
 
 const SIGN_IN_AGAIN_MESSAGE =
-  "Salesforce rejected the saved sign-in. Ask an admin to sign in to Salesforce again in the app settings.";
+  "Salesforce rejected the saved sign-in. Ask an admin to sign in to Salesforce again in the app settings, and to check that Refresh Token Rotation is turned off in Salesforce.";
 
 /**
  * Get a list of sObjects by FK
@@ -312,74 +312,35 @@ export const getApiVersions = (client: IDeskproClient) =>
 export const getMe = (client: IDeskproClient) =>
   installedRequest(client, "/services/data/v55.0/chatter/users/me", "GET");
 
-const ACCESS_TOKEN_STATE = "oauth/global/accesstoken";
-const ROTATED_REFRESH_TOKEN_STATE = "oauth/global/refreshtoken";
-const HAS_ROTATED_REFRESH_TOKEN_STATE = "oauth/global/refreshtoken_rotated";
-const SETTING_REFRESH_TOKEN = `__global_access_token.json("[refreshToken]")__`;
-const STATE_REFRESH_TOKEN = `[[${ROTATED_REFRESH_TOKEN_STATE}]]`;
-
-let refreshInFlight: Promise<void> | null = null;
-
-/**
- * Refresh the global access token, sharing one refresh between concurrent requests.
- *
- * Agents cannot write the admin's `global_access_token` setting, so when Salesforce rotates the
- * refresh token the new one is kept in backend state and tried first. The admin's token is the
- * fallback, which also picks up a fresh admin sign-in after a rotation.
- */
-const refreshAccessToken = (
+const refreshAccessToken = async (
   client: IDeskproClient,
   fetch: Awaited<ReturnType<typeof proxyFetch>>
 ): Promise<void> => {
-  refreshInFlight ??= (async () => {
-    const hasRotated =
-      (await client.getState<boolean>(HAS_ROTATED_REFRESH_TOKEN_STATE))?.[0]?.data === true;
-
-    const refreshTokens = hasRotated
-      ? [STATE_REFRESH_TOKEN, SETTING_REFRESH_TOKEN]
-      : [SETTING_REFRESH_TOKEN];
-
-    for (const refreshToken of refreshTokens) {
-      const response = await fetch(`__salesforce_instance_url__/services/oauth2/token`, {
-        method: "POST",
-        body: `grant_type=refresh_token&client_id=__client_key__&client_secret=__client_secret__&refresh_token=${refreshToken}`,
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-      });
-
-      const body = await response.text();
-      let data: { access_token?: string; refresh_token?: string; error?: string } | null = null;
-      try {
-        data = JSON.parse(body);
-      } catch {
-        data = null;
-      }
-
-      if (!isResponseError(response) && data?.access_token) {
-        await client.setState<string>(ACCESS_TOKEN_STATE, data.access_token, { backend: true });
-
-        if (data.refresh_token) {
-          await client.setState<string>(ROTATED_REFRESH_TOKEN_STATE, data.refresh_token, { backend: true });
-          await client.setState<boolean>(HAS_ROTATED_REFRESH_TOKEN_STATE, true);
-        } else if (hasRotated && refreshToken === SETTING_REFRESH_TOKEN) {
-          await client.deleteState(HAS_ROTATED_REFRESH_TOKEN_STATE);
-        }
-
-        return;
-      }
-
-      if (data?.error !== "invalid_grant") {
-        throw new Error(JSON.stringify({ status: response.status, message: body }));
-      }
-    }
-
-    throw new Error(SIGN_IN_AGAIN_MESSAGE);
-  })().finally(() => {
-    refreshInFlight = null;
+  const response = await fetch(`__salesforce_instance_url__/services/oauth2/token`, {
+    method: "POST",
+    body: `grant_type=refresh_token&client_id=__client_key__&client_secret=__client_secret__&refresh_token=__global_access_token.json("[refreshToken]")__`,
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
   });
 
-  return refreshInFlight;
+  const body = await response.text();
+  let data: { access_token?: string; error?: string } | null = null;
+  try {
+    data = JSON.parse(body);
+  } catch {
+    data = null;
+  }
+
+  if (data?.error === "invalid_grant") {
+    throw new Error(SIGN_IN_AGAIN_MESSAGE);
+  }
+
+  if (isResponseError(response) || !data?.access_token) {
+    throw new Error(JSON.stringify({ status: response.status, message: body }));
+  }
+
+  await client.setState<string>("oauth/global/accesstoken", data.access_token, { backend: true });
 };
 
 /**

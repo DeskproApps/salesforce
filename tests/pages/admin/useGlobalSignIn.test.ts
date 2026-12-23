@@ -14,6 +14,7 @@ const getMePreInstalled = jest.fn();
 const exchangeFetch = jest.fn();
 const setAdminSetting = jest.fn();
 const setAdminSettingInvalid = jest.fn();
+const poll = jest.fn(async () => ({ token: "auth-code" }));
 
 const client = {
   setAdminSetting,
@@ -21,7 +22,7 @@ const client = {
   oauth2: () => ({
     getAdminGenericCallbackUrl: async () => ({
       callbackUrl: "https://deskpro.example/callback",
-      poll: async () => ({ token: "auth-code" }),
+      poll,
     }),
   }),
 };
@@ -103,5 +104,29 @@ describe("useGlobalSignIn", () => {
     await waitFor(() => expect(result.current.signInError).not.toBeNull());
     expect(result.current.isBlocking).toBe(false);
     expect(setAdminSettingInvalid).toHaveBeenCalledWith(expect.stringContaining("sign in again"));
+  });
+
+  test("keeps the page usable while retrying after the saved sign-in failed", async () => {
+    settings = {
+      ...baseSettings,
+      global_access_token: JSON.stringify({ accessToken: "old", refreshToken: "old" }),
+    };
+    getMePreInstalled.mockRejectedValue(new Error("Salesforce sign-in could not be refreshed"));
+    poll.mockReturnValueOnce(new Promise(() => undefined));
+
+    const { result } = renderHook(() => useGlobalSignIn());
+
+    await waitFor(() => expect(result.current.signInError).not.toBeNull());
+
+    act(() => result.current.signIn());
+
+    await waitFor(() => expect(result.current.isLoading).toBe(true));
+    expect(result.current.signInError).toBeNull();
+    expect(result.current.isBlocking).toBe(false);
+
+    act(() => result.current.cancelLoading());
+
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.isBlocking).toBe(false);
   });
 });

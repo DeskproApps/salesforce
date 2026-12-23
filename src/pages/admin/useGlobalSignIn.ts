@@ -21,6 +21,7 @@ export const useGlobalSignIn = () => {
     const [ accessCode, setAccessCode ] = useState<string|null>(null);
     const [ user, setUser ] = useState<{ name: string; email: string; }|null>(null);
     const [ signInError, setSignInError ] = useState<string|null>(null);
+    const [ checkedToken, setCheckedToken ] = useState<string|null>(null);
 
     const key = useMemo(() => uuidv4(), []);
 
@@ -143,6 +144,8 @@ export const useGlobalSignIn = () => {
                     setUser(await getMePreInstalled(client, settings));
                 } catch {
                     reportSignInFailure("The saved Salesforce sign-in no longer works. Please sign in again.");
+                } finally {
+                    setCheckedToken(settings.global_access_token ?? null);
                 }
             }
         })();
@@ -152,7 +155,7 @@ export const useGlobalSignIn = () => {
     useEffect(() => {
         if (!(callbackUrl && client && poll)) {
             setIsBlocking(true);
-        } else if (settings?.global_access_token && !user && !signInError) {
+        } else if (settings?.global_access_token && !user && settings.global_access_token !== checkedToken) {
             setIsBlocking(true);
         } else {
             setIsBlocking(false);
@@ -162,7 +165,7 @@ export const useGlobalSignIn = () => {
         client,
         poll,
         user,
-        signInError,
+        checkedToken,
         settings?.global_access_token
     ]);
 
